@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-title" content="Leslie's Board">
+<title>Leslie's Board</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#FAF9F6;color:#1a1a1a;font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:12px 12px 4px;max-width:1100px;margin:0 auto}
+h1{margin:0;font-size:22px}.updated{font-size:13px;color:#666}
+main{display:grid;grid-template-columns:1fr;gap:16px;padding:8px 12px 40px;max-width:1100px;margin:0 auto}
+@media(min-width:800px){main{grid-template-columns:1fr 1fr;align-items:start}}
+h2{font-size:15px;text-transform:uppercase;letter-spacing:.04em;color:#555;margin:8px 0}
+.card{background:#fff;border:1px solid #e3e1da;border-left:4px solid #8A8F98;border-radius:10px;padding:11px;margin-bottom:8px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:#555}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.area{font-weight:600;color:#1a1a1a}.id{font-weight:700}
+.by{font-size:13px;color:#555;margin-top:4px}
+.today{background:#BC2129;color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:600}
+h3{font-size:16px;margin:6px 0}h4{font-size:13px;margin:10px 0 2px;color:#555}
+.need{font-weight:600;margin:6px 0}.why{color:#555;font-size:14px;margin:6px 0}
+.card p{margin:6px 0;overflow-wrap:anywhere}
+.links{margin:6px 0;padding-left:18px;font-size:14px;overflow-wrap:anywhere}a{color:#1B2A4A}
+.actions{margin-top:10px;border-top:1px solid #eee;padding-top:10px;display:grid;gap:8px}
+.row{display:flex;gap:6px}
+input{flex:1;min-width:0;font:inherit;padding:9px;border:1px solid #cfcdc5;border-radius:8px;background:#fff}
+.btn{font:inherit;font-weight:600;padding:9px 14px;border:1px solid #1B2A4A;background:#1B2A4A;color:#fff;border-radius:8px;cursor:pointer;min-height:44px}
+.btn.done{background:#fff;color:#1B2A4A}
+.btn:disabled,input:disabled{opacity:.5;cursor:not-allowed}
+.status{font-size:14px;font-weight:600;min-height:0}.status:empty{display:none}
+.status.ok{color:#1d6b32}.status.err{color:#BC2129}.status.wait{color:#555}
+.card.pending{background:#f1f0ec;color:#777}
+.card.pending .actions input,.card.pending .actions .btn{display:none}
+.empty{color:#777}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
+.btn.small{min-height:36px;padding:6px 12px;font-size:14px;background:#fff;color:#1B2A4A}
+</style>
+</head>
+<body>
+<header>
+  <div class="toolbar"><h1>Leslie's Board</h1><button type="button" class="btn small" id="refresh">Refresh</button></div>
+  <div class="updated" id="updated">Loading…</div>
+</header>
+<main>
+  <section class="col">
+    <h2>Your to-dos</h2>
+    <div id="todos"><p class="empty">Loading…</p></div>
+  </section>
+  <section class="col">
+    <h2>Pin board</h2>
+    <div id="pins"><p class="empty">Loading…</p></div>
+  </section>
+</main>
+<script>
+// No Board data lives in this file. Cards load from the Apps Script JSON API
+// with credentials:'omit', so Google sign-in cookies are never sent.
+var API = 'https://script.google.com/macros/s/AKfycbxqVnsXUHt2kg3aZWklRxi0Wt1u7WcPu7T40TyOquwAISat3FYhGsP2QRwdZHLStgYZ/exec';
+var COLORS = { 'KasbyIQ':'#1B2A4A', 'Prosper Red':'#BC2129', 'Personal':'#8A8F98', 'Penato':'#2A8C8C', 'Cabin Butler':'#7B4A26' };
+
+function readKey() {
+  var m = /(?:^|[#&])k=([^&]+)/.exec(location.hash || '');
+  var k = m ? decodeURIComponent(m[1]) : '';
+  try {
+    if (k) localStorage.setItem('boardKey', k); else k = localStorage.getItem('boardKey') || '';
+  } catch (e) {}
+  return k;
+}
+var ACCESS_KEY = readKey();
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+    return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]);
+  });
+}
+function safeHref(h) { return /^(https?:|grokbot:)\/\//i.test(h) ? h : '#'; }
+function linksHtml(list) {
+  if (!list || !list.length) return '';
+  return '<ul class="links">' + list.map(function(l) {
+    return '<li><a href="' + esc(safeHref(l.href)) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label) + '</a></li>';
+  }).join('') + '</ul>';
+}
+function head(c, label) {
+  var color = COLORS[c.area] || '#8A8F98';
+  return '<div class="meta"><span class="dot" style="background:' + color + '"></span>' +
+    '<span class="area">' + esc(c.area) + '</span>' +
+    (label ? '<span class="id">' + esc(label) + '</span>' : '') +
+    (c.from ? '<span class="from">From ' + esc(c.from) + '</span>' : '') +
+    '</div>';
+}
+function todoCard(c) {
+  var color = COLORS[c.area] || '#8A8F98';
+  var need = c.need || '';
+  if (need && !/^What I need from you:/i.test(need)) need = 'What I need from you: ' + need;
+  var pending = String(c.status || '').toLowerCase() === 'sent';
+  return '<article class="card todo' + (pending ? ' pending' : '') + '" data-id="' + esc(c.id) + '" style="border-left-color:' + color + '">' +
+    head(c, c.id) +
+    (c.by ? '<div class="by">' + esc(c.by) + (c.today ? ' <span class="today">Today</span>' : '') + '</div>' : '') +
+    '<h3>' + esc(c.q) + '</h3>' +
+    (need ? '<p class="need">' + esc(need) + '</p>' : '') +
+    (c.why ? '<p class="why">' + esc(c.why) + '</p>' : '') +
+    linksHtml(c.links) +
+    '<div class="actions">' +
+      '<div class="status' + (pending ? ' wait' : '') + '" role="status" aria-live="polite">' +
+        (pending ? 'Sent, waiting on Josh' : '') +
+      '</div>' +
+      (pending ? '' :
+        '<button type="button" class="btn done">Done</button>' +
+        '<div class="row"><input type="text" class="answer" placeholder="Short answer (yes / no / reply)" maxlength="2000" aria-label="Answer for ' + esc(c.id) + '"><button type="button" class="btn send-answer">Send</button></div>' +
+        '<div class="row"><input type="text" class="comment" placeholder="Comment" maxlength="2000" aria-label="Comment for ' + esc(c.id) + '"><button type="button" class="btn send-comment">Send</button></div>') +
+    '</div></article>';
+}
+function pinCard(c) {
+  var color = COLORS[c.area] || '#8A8F98';
+  var groups = (c.groups || []).map(function(g) {
+    return '<div class="group"><h4>' + esc(g.label) + '</h4>' + linksHtml(g.links) + '</div>';
+  }).join('');
+  return '<article class="card pin" data-id="' + esc(c.id) + '" style="border-left-color:' + color + '">' +
+    head(c, c.id) + '<h3>' + esc(c.q || c.title || '') + '</h3>' +
+    (c.why ? '<p>' + esc(c.why) + '</p>' : '') +
+    linksHtml(c.links) + groups + '</article>';
+}
+function nowMT() {
+  try { return new Date().toLocaleTimeString('en-US', { timeZone: 'America/Denver', hour: 'numeric', minute: '2-digit' }) + ' MT'; }
+  catch (e) { return new Date().toLocaleTimeString(); }
+}
+function render(data) {
+  var todos = (data && data.todos) || [];
+  var pins = (data && data.pins) || [];
+  document.getElementById('updated').textContent =
+    todos.length + ' to-dos, ' + pins.length + ' pinned. Loaded ' + nowMT() + '.';
+  document.getElementById('todos').innerHTML = todos.length
+    ? todos.map(todoCard).join('\n')
+    : '<p class="empty">Nothing waiting on you.</p>';
+  document.getElementById('pins').innerHTML = pins.length
+    ? pins.map(pinCard).join('\n')
+    : '<p class="empty">No pins.</p>';
+}
+function showError(msg) {
+  document.getElementById('updated').textContent = msg || 'Could not load the board.';
+  document.getElementById('todos').innerHTML = '<p class="empty">Could not load to-dos. Tap Refresh to try again.</p>';
+  document.getElementById('pins').innerHTML = '';
+}
+function api(body) {
+  var opts = { credentials: 'omit', redirect: 'follow', cache: 'no-store' };
+  var url = API;
+  if (body) {
+    opts.method = 'POST';
+    opts.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
+    opts.body = JSON.stringify(body);
+  } else {
+    url += '?format=json&k=' + encodeURIComponent(ACCESS_KEY) + '&t=' + Date.now();
+  }
+  return fetch(url, opts).then(function(r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  });
+}
+var loading = false;
+function load() {
+  if (loading) return; loading = true;
+  if (!ACCESS_KEY) { loading = false; showError('This link is missing its key. Use the full Board link.'); return; }
+  api(null).then(function(d) {
+    loading = false;
+    if (!d || !d.ok) { showError((d && d.error) || 'Could not load the board.'); return; }
+    render(d);
+  }).catch(function() { loading = false; showError('Could not load the board. Check your connection and tap Refresh.'); });
+}
+function sendAction(cardId, action, text) {
+  return api({ api: 'action', k: ACCESS_KEY, card: cardId, action: action, text: text });
+}
+document.getElementById('refresh').addEventListener('click', load);
+document.addEventListener('visibilitychange', function() { if (!document.hidden && !document.querySelector('.card[data-busy]')) load(); });
+document.addEventListener('click', function(e) {
+  var b = e.target.closest('button'); if (!b) return;
+  var card = b.closest('.card.todo'); if (!card || card.classList.contains('pending') || card.dataset.busy) return;
+  var action, text = '';
+  if (b.classList.contains('done')) { action = 'done'; }
+  else if (b.classList.contains('send-answer')) { action = 'answer'; text = card.querySelector('.answer').value; }
+  else if (b.classList.contains('send-comment')) { action = 'comment'; text = card.querySelector('.comment').value; }
+  else return;
+  var s = card.querySelector('.status');
+  if (action !== 'done' && !String(text).trim()) {
+    s.className = 'status err'; s.textContent = 'Please type something first.'; return;
+  }
+  card.dataset.busy = '1';
+  var btns = card.querySelectorAll('.actions button');
+  btns.forEach(function(x) { x.disabled = true; });
+  s.className = 'status wait'; s.textContent = 'Sending…';
+  sendAction(card.dataset.id, action, text).then(function(res) {
+    delete card.dataset.busy;
+    if (!res || !res.ok) {
+      s.className = 'status err'; s.textContent = (res && res.error) || 'Not sent. Please try again.';
+      btns.forEach(function(x) { x.disabled = false; });
+      return;
+    }
+    card.classList.add('pending');
+    s.className = 'status ok';
+    s.textContent = 'Sent to Josh ✓ — waiting on Josh';
+    card.querySelectorAll('.actions input, .actions .btn').forEach(function(el) { el.style.display = 'none'; });
+  }).catch(function() {
+    delete card.dataset.busy;
+    s.className = 'status err'; s.textContent = 'Not sent. Please try again.';
+    btns.forEach(function(x) { x.disabled = false; });
+  });
+});
+document.addEventListener('keydown', function(e) {
+  if (e.key !== 'Enter' || !e.target.matches('.card.todo input')) return;
+  var btn = e.target.parentNode.querySelector('button'); if (btn) btn.click();
+});
+load();
+</script>
+</body>
+</html>
