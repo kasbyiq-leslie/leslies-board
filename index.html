@@ -38,6 +38,13 @@ input{flex:1;min-width:0;font:inherit;padding:9px;border:1px solid #cfcdc5;borde
 .empty{color:#777}
 .toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}
 .btn.small{min-height:36px;padding:6px 12px;font-size:14px;background:#fff;color:#1B2A4A}
+.ip{background:#fcfbf8;border-style:dashed;border-left-style:solid}
+.iprow{font-size:14px;margin:5px 0}.iprow .k{font-weight:600;color:#333}
+.stale{background:#F3E3C3;color:#6b4a12;border:1px solid #D9BE86;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:600}
+h2 .ro{font-weight:500;text-transform:none;letter-spacing:0;color:#777;font-size:13px}
+.colnote{font-size:13px;color:#666;margin:-4px 0 8px}
+@media(min-width:800px){.col.ipcol{grid-column:1/-1}}
+@media(min-width:1100px){header,main{max-width:1500px}main{grid-template-columns:1fr 1fr 1fr}.col.ipcol{grid-column:auto}}
 </style>
 </head>
 <body>
@@ -53,6 +60,11 @@ input{flex:1;min-width:0;font:inherit;padding:9px;border:1px solid #cfcdc5;borde
   <section class="col">
     <h2>Pin board</h2>
     <div id="pins"><p class="empty">Loading…</p></div>
+  </section>
+  <section class="col ipcol" id="ipsection" hidden>
+    <h2>In progress <span class="ro">(not your to-dos, read-only)</span></h2>
+    <p class="colnote">Work you have touched with a bot. No buttons here; nothing needs you unless a card in Your to-dos says so.</p>
+    <div id="inprogress"></div>
   </section>
 </main>
 <script>
@@ -127,11 +139,34 @@ function nowMT() {
   try { return new Date().toLocaleTimeString('en-US', { timeZone: 'America/Denver', hour: 'numeric', minute: '2-digit' }) + ' MT'; }
   catch (e) { return new Date().toLocaleTimeString(); }
 }
+function ipStale(lm) {
+  var t = Date.parse(lm); if (isNaN(t)) return '';
+  if (Date.now() - t <= 24 * 3600 * 1000) return '';
+  try { return 'No movement since ' + new Date(t).toLocaleDateString('en-US', { timeZone: 'America/Denver', month: 'short', day: 'numeric' }); }
+  catch (e) { return 'No movement since ' + lm.slice(0, 10); }
+}
+function ipCard(c) {
+  var color = COLORS[c.company] || '#8A8F98';
+  var stale = ipStale(c.last_moved);
+  return '<article class="card ip" data-id="' + esc(c.id) + '" style="border-left-color:' + color + '">' +
+    '<div class="meta"><span class="dot" style="background:' + color + '"></span><span class="area">' + esc(c.company) + '</span>' +
+    (stale ? '<span class="stale">' + esc(stale) + '</span>' : '') + '</div>' +
+    '<h3>' + esc(c.project) + '</h3>' +
+    (c.bot ? '<p class="iprow"><span class="k">Bot:</span> ' + esc(c.bot) + '</p>' : '') +
+    (c.last_step ? '<p class="iprow"><span class="k">Last step:</span> ' + esc(c.last_step) + '</p>' : '') +
+    (c.next_step ? '<p class="iprow"><span class="k">Next step:</span> ' + esc(c.next_step) + '</p>' : '') +
+    (/^https?:\/\//i.test(c.link || '') ? linksHtml([{ label: c.link_label || 'Open', href: c.link }]) : '') +
+    '</article>';
+}
 function render(data) {
   var todos = (data && data.todos) || [];
   var pins = (data && data.pins) || [];
+  var ips = (data && data.inprogress) || [];
   document.getElementById('updated').textContent =
-    todos.length + ' to-dos, ' + pins.length + ' pinned. Loaded ' + nowMT() + '.';
+    todos.length + ' to-dos, ' + pins.length + ' pinned' + (ips.length ? ', ' + ips.length + ' in progress' : '') + '. Loaded ' + nowMT() + '.';
+  var ipSec = document.getElementById('ipsection');
+  ipSec.hidden = !ips.length;
+  document.getElementById('inprogress').innerHTML = ips.map(ipCard).join('\n');
   document.getElementById('todos').innerHTML = todos.length
     ? todos.map(todoCard).join('\n')
     : '<p class="empty">Nothing waiting on you.</p>';
