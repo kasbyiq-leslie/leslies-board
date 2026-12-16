@@ -208,8 +208,29 @@ function load() {
     render(d);
   }).catch(function() { loading = false; showError('Could not load the board. Check your connection and tap Refresh.'); });
 }
+// Dec 16, 2026 (proposed): a click can reach Apps Script even when the reply is lost or slow.
+// Give the reply up to 90 seconds. If it still fails, reload the board data and treat the click
+// as saved when the card is gone (Done) or, for a comment, leave the text so she can resend only if needed.
+function apiWithTimeout(body, ms) {
+  var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var opts = { credentials: 'omit', redirect: 'follow', cache: 'no-store', method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) };
+  if (ctrl) opts.signal = ctrl.signal;
+  var timer = ctrl ? setTimeout(function() { ctrl.abort(); }, ms) : null;
+  return fetch(API, opts).then(function(r) {
+    if (timer) clearTimeout(timer);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }, function(err) { if (timer) clearTimeout(timer); throw err; });
+}
+function cardStillListed(cardId) {
+  return api(null).then(function(d) {
+    var all = [].concat((d && d.todos) || [], (d && d.pins) || [], (d && d.inprogress) || []);
+    return all.some(function(c) { return String(c.id) === String(cardId); });
+  });
+}
 function sendAction(cardId, action, text) {
-  return api({ api: 'action', k: ACCESS_KEY, card: cardId, action: action, text: text });
+  return apiWithTimeout({ api: 'action', k: ACCESS_KEY, card: cardId, action: action, text: text }, 90000);
 }
 document.getElementById('refresh').addEventListener('click', load);
 document.addEventListener('visibilitychange', function() { if (!document.hidden && !document.querySelector('.card[data-busy]')) load(); });
@@ -242,8 +263,19 @@ document.addEventListener('click', function(e) {
     card.querySelectorAll('.actions input, .actions .btn').forEach(function(el) { el.style.display = 'none'; });
   }).catch(function() {
     delete card.dataset.busy;
-    s.className = 'status err'; s.textContent = 'Not sent. Please try again.';
-    btns.forEach(function(x) { x.disabled = false; });
+    var check = (action === 'done') ? cardStillListed(card.dataset.id).then(function(still) { return !still; }) : Promise.resolve(false);
+    check.catch(function() { return false; }).then(function(saved) {
+      if (saved) {
+        card.classList.add('pending');
+        s.className = 'status ok';
+        s.textContent = 'Sent to Josh ✓ — waiting on Josh';
+        card.querySelectorAll('.actions input, .actions .btn').forEach(function(el) { el.style.display = 'none'; });
+        return;
+      }
+      s.className = 'status err';
+      s.textContent = (action === 'done') ? 'Not sent. Please try again.' : 'No reply yet. Your comment may still have reached Josh. Refresh before sending it again.';
+      btns.forEach(function(x) { x.disabled = false; });
+    });
   });
 });
 document.addEventListener('keydown', function(e) {
