@@ -62,8 +62,8 @@ h2 .ro{font-weight:500;text-transform:none;letter-spacing:0;color:#777;font-size
     <div id="pins"><p class="empty">Loading…</p></div>
   </section>
   <section class="col ipcol" id="ipsection" hidden>
-    <h2>In progress <span class="ro">(not your to-dos, read-only)</span></h2>
-    <p class="colnote">Work you have touched with a bot. No buttons here; nothing needs you unless a card in Your to-dos says so.</p>
+    <h2>In progress <span class="ro">(not your to-dos)</span></h2>
+    <p class="colnote">Work you have touched with a bot. Each card has the same Done button and comment box as Your to-dos.</p>
     <div id="inprogress"></div>
   </section>
 </main>
@@ -153,10 +153,14 @@ function ipCard(c) {
     (stale ? '<span class="stale">' + esc(stale) + '</span>' : '') + '</div>' +
     '<h3>' + esc(c.project) + '</h3>' +
     (c.bot ? '<p class="iprow"><span class="k">Bot:</span> ' + esc(c.bot) + '</p>' : '') +
-    (c.last_step ? '<p class="iprow"><span class="k">Last step:</span> ' + esc(c.last_step) + '</p>' : '') +
-    (c.next_step ? '<p class="iprow"><span class="k">Next step:</span> ' + esc(c.next_step) + '</p>' : '') +
+    (c.last_step ? '<p class="iprow">' + (/^Bottom line:/.test(c.last_step) ? '' : '<span class="k">Last step:</span> ') + esc(c.last_step) + '</p>' : '') +
+    (c.next_step ? '<p class="iprow">' + (/^What I need from you:/.test(c.next_step) ? '' : '<span class="k">Next step:</span> ') + esc(c.next_step) + '</p>' : '') +
     (/^https?:\/\//i.test(c.link || '') ? linksHtml([{ label: c.link_label || 'Open', href: c.link }]) : '') +
-    '</article>';
+    '<div class="actions">' +
+      '<div class="status" role="status" aria-live="polite"></div>' +
+      '<button type="button" class="btn done">Done</button>' +
+      '<div class="row"><input type="text" class="comment" placeholder="Comment" maxlength="2000" aria-label="Comment for ' + esc(c.id) + '"><button type="button" class="btn send-comment">Send</button></div>' +
+    '</div></article>';
 }
 function render(data) {
   var todos = (data && data.todos) || [];
@@ -211,7 +215,7 @@ document.getElementById('refresh').addEventListener('click', load);
 document.addEventListener('visibilitychange', function() { if (!document.hidden && !document.querySelector('.card[data-busy]')) load(); });
 document.addEventListener('click', function(e) {
   var b = e.target.closest('button'); if (!b) return;
-  var card = b.closest('.card.todo'); if (!card || card.classList.contains('pending') || card.dataset.busy) return;
+  var card = b.closest('.card.todo, .card.ip'); if (!card || card.classList.contains('pending') || card.dataset.busy) return;
   var action, text = '';
   if (b.classList.contains('done')) { action = 'done'; }
   else if (b.classList.contains('send-answer')) { action = 'answer'; text = card.querySelector('.answer').value; }
@@ -243,7 +247,7 @@ document.addEventListener('click', function(e) {
   });
 });
 document.addEventListener('keydown', function(e) {
-  if (e.key !== 'Enter' || !e.target.matches('.card.todo input')) return;
+  if (e.key !== 'Enter' || !e.target.matches('.card.todo input, .card.ip input')) return;
   var btn = e.target.parentNode.querySelector('button'); if (btn) btn.click();
 });
 load();
