@@ -71,6 +71,7 @@ h2 .ro{font-weight:500;text-transform:none;letter-spacing:0;color:#777;font-size
 // No Board data lives in this file. Cards load from the Apps Script JSON API
 // with credentials:'omit', so Google sign-in cookies are never sent.
 var API = 'https://script.google.com/macros/s/AKfycbxqVnsXUHt2kg3aZWklRxi0Wt1u7WcPu7T40TyOquwAISat3FYhGsP2QRwdZHLStgYZ/exec';
+var BUILD = '2026-12-17-jlco193';
 var COLORS = { 'KasbyIQ':'#1B2A4A', 'Prosper Red':'#BC2129', 'Personal':'#8A8F98', 'Penato':'#2A8C8C', 'Cabin Butler':'#7B4A26' };
 
 function readKey() {
@@ -108,7 +109,7 @@ function todoCard(c) {
   var need = c.need || '';
   if (need && !/^What I need from you:/i.test(need)) need = 'What I need from you: ' + need;
   var pending = String(c.status || '').toLowerCase() === 'sent';
-  return '<article class="card todo' + (pending ? ' pending' : '') + '" data-id="' + esc(c.id) + '" style="border-left-color:' + color + '">' +
+  return '<article class="card todo' + (pending ? ' sentwait' : '') + '" data-id="' + esc(c.id) + '" style="border-left-color:' + color + '">' +
     head(c, c.id) +
     (c.by ? '<div class="by">' + esc(c.by) + (c.today ? ' <span class="today">Today</span>' : '') + '</div>' : '') +
     '<h3>' + esc(c.q) + '</h3>' +
@@ -119,8 +120,7 @@ function todoCard(c) {
       '<div class="status' + (pending ? ' wait' : '') + '" role="status" aria-live="polite">' +
         (pending ? 'Sent, waiting on Josh' : '') +
       '</div>' +
-      (pending ? '' :
-        '<button type="button" class="btn done">Done</button>' +
+      ('<button type="button" class="btn done">Done</button>' +
         '<div class="row"><input type="text" class="answer" placeholder="Short answer (yes / no / reply)" maxlength="2000" aria-label="Answer for ' + esc(c.id) + '"><button type="button" class="btn send-answer">Send</button></div>' +
         '<div class="row"><input type="text" class="comment" placeholder="Comment" maxlength="2000" aria-label="Comment for ' + esc(c.id) + '"><button type="button" class="btn send-comment">Send</button></div>') +
     '</div></article>';
@@ -159,6 +159,7 @@ function ipCard(c) {
     '<div class="actions">' +
       '<div class="status" role="status" aria-live="polite"></div>' +
       '<button type="button" class="btn done">Done</button>' +
+      '<div class="row"><input type="text" class="answer" placeholder="Short answer (yes / no / reply)" maxlength="2000" aria-label="Answer for ' + esc(c.id) + '"><button type="button" class="btn send-answer">Send</button></div>' +
       '<div class="row"><input type="text" class="comment" placeholder="Comment" maxlength="2000" aria-label="Comment for ' + esc(c.id) + '"><button type="button" class="btn send-comment">Send</button></div>' +
     '</div></article>';
 }
@@ -167,7 +168,7 @@ function render(data) {
   var pins = (data && data.pins) || [];
   var ips = (data && data.inprogress) || [];
   document.getElementById('updated').textContent =
-    todos.length + ' to-dos, ' + pins.length + ' pinned' + (ips.length ? ', ' + ips.length + ' in progress' : '') + '. Loaded ' + nowMT() + '.';
+    todos.length + ' to-dos, ' + pins.length + ' pinned' + (ips.length ? ', ' + ips.length + ' in progress' : '') + '. Loaded ' + nowMT() + '. Page version Dec 17.';
   var ipSec = document.getElementById('ipsection');
   ipSec.hidden = !ips.length;
   document.getElementById('inprogress').innerHTML = ips.map(ipCard).join('\n');
@@ -232,8 +233,24 @@ function cardStillListed(cardId) {
 function sendAction(cardId, action, text) {
   return apiWithTimeout({ api: 'action', k: ACCESS_KEY, card: cardId, action: action, text: text }, 90000);
 }
-document.getElementById('refresh').addEventListener('click', load);
-document.addEventListener('visibilitychange', function() { if (!document.hidden && !document.querySelector('.card[data-busy]')) load(); });
+// Dec 17, 2026 (JLCO-193): Refresh also picks up a new version of this page. Before, Refresh only
+// re-read the card data, so a tab opened before a deploy kept the old buttons and fields forever.
+function checkVersion() {
+  return fetch(location.pathname + '?v=' + Date.now(), { cache: 'no-store', credentials: 'omit' })
+    .then(function(r) { return r.text(); })
+    .then(function(t) {
+      var m = /var BUILD = '([^']+)'/.exec(t);
+      if (m && m[1] !== BUILD) { location.replace(location.pathname + '?v=' + Date.now() + location.hash); return true; }
+      return false;
+    }).catch(function() { return false; });
+}
+function refreshAll() {
+  if (loading) return;
+  document.getElementById('updated').textContent = 'Refreshing…';
+  checkVersion().then(function(reloading) { if (!reloading) load(); });
+}
+document.getElementById('refresh').addEventListener('click', refreshAll);
+document.addEventListener('visibilitychange', function() { if (!document.hidden && !document.querySelector('.card[data-busy]')) refreshAll(); });
 document.addEventListener('click', function(e) {
   var b = e.target.closest('button'); if (!b) return;
   var card = b.closest('.card.todo, .card.ip'); if (!card || card.classList.contains('pending') || card.dataset.busy) return;
@@ -257,10 +274,16 @@ document.addEventListener('click', function(e) {
       btns.forEach(function(x) { x.disabled = false; });
       return;
     }
-    card.classList.add('pending');
     s.className = 'status ok';
-    s.textContent = 'Sent to Josh ✓ — waiting on Josh';
-    card.querySelectorAll('.actions input, .actions .btn').forEach(function(el) { el.style.display = 'none'; });
+    if (action === 'done') {
+      card.classList.add('pending');
+      s.textContent = 'Done. Sent to Josh ✓';
+      card.querySelectorAll('.actions input, .actions .btn').forEach(function(el) { el.style.display = 'none'; });
+    } else {
+      s.textContent = 'Sent to Josh ✓ at ' + nowMT() + '. You can add more or mark it Done.';
+      card.querySelectorAll('.actions input').forEach(function(el) { el.value = ''; });
+      btns.forEach(function(x) { x.disabled = false; });
+    }
   }).catch(function() {
     delete card.dataset.busy;
     var check = (action === 'done') ? cardStillListed(card.dataset.id).then(function(still) { return !still; }) : Promise.resolve(false);
@@ -268,7 +291,7 @@ document.addEventListener('click', function(e) {
       if (saved) {
         card.classList.add('pending');
         s.className = 'status ok';
-        s.textContent = 'Sent to Josh ✓ — waiting on Josh';
+        s.textContent = 'Sent to Josh ✓, waiting on Josh';
         card.querySelectorAll('.actions input, .actions .btn').forEach(function(el) { el.style.display = 'none'; });
         return;
       }
